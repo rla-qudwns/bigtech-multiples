@@ -4,44 +4,102 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>빅테크 8 기업 분석</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#0f141b;color:#e8edf3;font-family:system-ui,-apple-system,"Malgun Gothic",sans-serif;line-height:1.5}
-main{max-width:900px;margin:0 auto;padding:32px 16px}
-h1{font-size:1.6rem;margin:0 0 4px}
-.sub{color:#8b98a8;margin:0 0 28px;font-size:.9rem}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;justify-items:center}
-@media(max-width:620px){.grid{grid-template-columns:repeat(2,1fr)}}
-.co{position:relative;width:140px;height:140px;border-radius:50%;background:var(--c);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;transition:transform .2s}
-.co:hover,.co:focus-within{transform:scale(1.06)}
-.co b{font-size:1.25rem}.co small{opacity:.85}
-.menu{position:absolute;inset:0;border-radius:50%;background:rgba(8,11,16,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:0;pointer-events:none;transition:opacity .2s}
-.co:hover .menu,.co:focus-within .menu{opacity:1;pointer-events:auto}
-button{background:#1d2633;color:#e8edf3;border:1px solid #38465a;border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
-button:hover{background:#2b394d}
-#panel{margin-top:36px}
-.card{background:#171e28;border-radius:12px;padding:16px;margin-top:16px;overflow-x:auto}
+:root{--bg:#070a12;--ink:#eef2f8;--mute:#8e9bb0;--line:rgba(255,255,255,.08);--glass:rgba(255,255,255,.045);--accent:#7cc4ff}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;color:var(--ink);line-height:1.55;-webkit-font-smoothing:antialiased;
+  font-family:"Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  background:
+    radial-gradient(900px 520px at 12% -8%,rgba(64,120,255,.20),transparent 60%),
+    radial-gradient(760px 520px at 100% 8%,rgba(170,80,255,.14),transparent 60%),
+    radial-gradient(900px 600px at 50% 110%,rgba(0,190,200,.10),transparent 60%),var(--bg);
+  background-attachment:fixed}
+main{max-width:960px;margin:0 auto;padding:56px 20px 64px}
+.eyebrow{font-size:.72rem;letter-spacing:.32em;text-transform:uppercase;color:var(--accent);margin:0 0 10px;font-weight:600}
+h1{font-size:clamp(1.8rem,4vw,2.5rem);margin:0 0 8px;font-weight:800;letter-spacing:-.02em;
+  background:linear-gradient(180deg,#fff 30%,#aebbd0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--mute);margin:0 0 44px;font-size:.92rem}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:36px 24px;justify-items:center;padding:8px 0 20px}
+@media(max-width:620px){.grid{grid-template-columns:repeat(2,1fr);gap:30px 16px}}
+
+/* 물방울 원: 로고 위에 유리 물방울이 얹힌 모양 */
+.item{display:flex;flex-direction:column;align-items:center;gap:12px}
+.cap{font-size:.78rem;color:var(--mute);letter-spacing:.04em}
+.cap b{color:#dfe6f0;font-weight:700;margin-right:6px}
+.co{--c:#8e8e93;--s:150px;--w:46%;position:relative;width:var(--s);height:var(--s);border-radius:50%;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;isolation:isolate;outline:none;
+  background:#eef2f7;
+  background:radial-gradient(circle at 36% 28%,#fff 0%,color-mix(in srgb,var(--c) 10%,#f3f6fa) 46%,color-mix(in srgb,var(--c) 32%,#c9d2de) 100%);
+  box-shadow:
+    inset 0 -16px 26px color-mix(in srgb,var(--c) 30%,rgba(20,30,50,.35)),
+    inset 0 14px 22px rgba(255,255,255,.95),
+    inset 0 0 0 1px rgba(255,255,255,.7),
+    0 0 0 1px rgba(255,255,255,.08),
+    0 24px 36px -16px color-mix(in srgb,var(--c) 70%,transparent),
+    0 36px 46px -26px rgba(0,0,0,.95);
+  transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}
+.co img{width:var(--w);height:auto;max-height:48%;object-fit:contain;position:relative;z-index:1;pointer-events:none;user-select:none}
+.co::before{content:"";position:absolute;z-index:3;pointer-events:none;top:7%;left:15%;width:48%;height:30%;border-radius:50%;
+  background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,.25) 60%,rgba(255,255,255,0));transform:rotate(-28deg);opacity:.75}
+.co::after{content:"";position:absolute;z-index:3;pointer-events:none;inset:0;border-radius:50%;
+  background:
+    radial-gradient(circle at 72% 80%,rgba(255,255,255,.85) 0 3%,transparent 4.5%),
+    radial-gradient(circle at 50% 50%,transparent 62%,rgba(255,255,255,.35) 72%,transparent 80%),
+    radial-gradient(circle at 50% 108%,color-mix(in srgb,var(--c) 35%,transparent),transparent 45%)}
+@media(max-width:620px){.co{--s:132px}}
+@media(hover:hover){.co:hover{transform:translateY(-6px) scale(1.05)}}
+.co.open,.co:focus-visible{transform:translateY(-6px) scale(1.05)}
+.co:focus-visible{box-shadow:0 0 0 3px rgba(124,196,255,.6),0 22px 34px -14px color-mix(in srgb,var(--c) 75%,transparent)}
+.menu{position:absolute;inset:0;z-index:4;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  background:rgba(8,12,20,.55);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%);
+  opacity:0;pointer-events:none;transition:opacity .25s}
+@media(hover:hover){.co:hover .menu{opacity:1;pointer-events:auto}}
+.co.open .menu,.co:has(button:focus-visible) .menu{opacity:1;pointer-events:auto}
+.menu button{min-width:96px}
+button{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05));color:#fff;border:1px solid rgba(255,255,255,.22);
+  border-radius:999px;padding:7px 16px;cursor:pointer;font:inherit;font-size:.86rem;font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 4px 12px rgba(0,0,0,.25);transition:background .2s,transform .15s}
+button:hover{background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.1))}
+button:active{transform:scale(.96)}
+
+/* 결과 패널 */
+#panel{margin-top:40px}
+#panel h2{font-size:1.35rem;font-weight:700;letter-spacing:-.01em;margin:0 0 4px}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-top:16px;overflow-x:auto;
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 20px 40px -24px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.05)}
+.quote iframe{height:250px!important}
+@media(max-width:620px){.quote iframe{height:300px!important}}
 table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
-th,td{padding:6px 10px;text-align:right;border-bottom:1px solid #2a3443;white-space:nowrap}
+th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600;font-size:.82rem}
+tr:last-child td{border-bottom:0}
 th:first-child,td:first-child{text-align:left}
-label{display:block;margin:12px 0 0}input[type=range]{width:100%}
-.big{font-size:2rem;font-weight:700;margin:4px 0}
-.note{color:#8b98a8;font-size:.8rem}
+td:first-child{color:#c9d3e2}
+label{display:block;margin:14px 0 0;font-size:.92rem}
+input[type=range]{width:100%;accent-color:var(--accent);margin-top:6px}
+.big{font-size:2.6rem;font-weight:800;margin:2px 0 6px;letter-spacing:-.02em;
+  background:linear-gradient(180deg,#fff,#9fd3ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.note{color:var(--mute);font-size:.8rem}
+main>.note{margin-top:40px;text-align:center}
 </style>
 </head>
 <body>
 <main>
+<p class="eyebrow">Big Tech 8</p>
 <h1>빅테크 8 기업 분석</h1>
-<p class="sub">원에 마우스를 올리거나 터치한 뒤 분석 방법을 고르세요. <span id="updated"></span></p>
+<p class="sub">로고에 마우스를 올리거나 터치한 뒤 분석 방법을 고르세요. <span id="updated"></span></p>
 <div class="grid" id="grid"></div>
 <div id="panel" aria-live="polite"></div>
 <p class="note">재무 데이터: SEC EDGAR (최근 회계연도 기준) · 시세: TradingView (지연될 수 있음) · 학습용 자료이며 투자 권유가 아닙니다.</p>
 </main>
 <script>
-const COS = [["AAPL","애플","NASDAQ","#4b5563"],["MSFT","마이크로소프트","NASDAQ","#1d4ed8"],
-["NVDA","엔비디아","NASDAQ","#3f6212"],["GOOGL","알파벳","NASDAQ","#b45309"],
-["AMZN","아마존","NASDAQ","#9a3412"],["META","메타","NASDAQ","#3730a3"],
-["AVGO","브로드컴","NASDAQ","#9f1239"],["TSLA","테슬라","NASDAQ","#7f1d1d"]];
+const COS = [["AAPL","애플","NASDAQ","#8e8e93","40%"],["MSFT","마이크로소프트","NASDAQ","#00a4ef","42%"],
+["NVDA","엔비디아","NASDAQ","#76b900","70%"],["GOOGL","알파벳","NASDAQ","#4285f4","44%"],
+["AMZN","아마존","NASDAQ","#ff9900","42%"],["META","메타","NASDAQ","#0081fb","56%"],
+["AVGO","브로드컴","NASDAQ","#cc092f","74%"],["TSLA","테슬라","NASDAQ","#e31937","42%"]];
 let DATA = null;
 const $ = s => document.querySelector(s);
 const ok = v => v !== null && v !== undefined && isFinite(v);
@@ -50,17 +108,29 @@ const pct = v => ok(v) ? (v*100).toFixed(1)+"%" : "-";
 const div = (a,b) => ok(a) && ok(b) && b ? a/b : null;
 const fcf = y => ok(y.cfo) && ok(y.capex) ? y.cfo - y.capex : null;
 
-$("#grid").innerHTML = COS.map(([t,n,,c]) => `
-<div class="co" tabindex="0" style="--c:${c}"><b>${t}</b><small>${n}</small>
-<div class="menu"><button data-t="${t}" data-m="value">밸류 분석</button><button data-t="${t}" data-m="dcf">DCF 분석</button></div></div>`).join("");
+$("#grid").innerHTML = COS.map(([t,n,,c,w]) => `
+<div class="item"><div class="co" tabindex="0" role="button" aria-label="${n} (${t}) 분석 메뉴" style="--c:${c};--w:${w}">
+<img src="logos/${t}.svg" alt="${n} (${t}) 로고" width="64" height="64" decoding="async">
+<div class="menu"><button data-t="${t}" data-m="value">밸류 분석</button><button data-t="${t}" data-m="dcf">DCF 분석</button></div></div>
+<div class="cap"><b>${t}</b>${n}</div></div>`).join("");
+const closeAll = except => document.querySelectorAll(".co.open").forEach(x => { if (x !== except) x.classList.remove("open"); });
 $("#grid").addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (b) open_(b.dataset.t, b.dataset.m);
+  if (b){ closeAll(); document.activeElement && document.activeElement.blur(); open_(b.dataset.t, b.dataset.m); return; }
+  const co = e.target.closest(".co");
+  if (co){ closeAll(co); co.classList.toggle("open"); }
 });
+$("#grid").addEventListener("keydown", e => {
+  const co = e.target.classList && e.target.classList.contains("co") ? e.target : null;
+  if (co && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); closeAll(co); co.classList.toggle("open");
+    if (co.classList.contains("open")) co.querySelector("button").focus(); }
+  if (e.key === "Escape") closeAll();
+});
+document.addEventListener("click", e => { if (!e.target.closest(".co")) closeAll(); });
 
 function widget(name, config){
   const box = document.createElement("div");
-  box.className = "tradingview-widget-container card";
+  box.className = "tradingview-widget-container card" + (name === "symbol-info" ? " quote" : "");
   box.innerHTML = `<div class="tradingview-widget-container__widget"></div>
   <div class="note"><a href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank" style="color:inherit">Market data by TradingView</a></div>`;
   const s = document.createElement("script");
@@ -122,6 +192,7 @@ function dcf(p, c){
   const netCash = (b.cash||0) + (b.investments||0) - (b.debt_long||0) - (b.debt_short||0);
   const sliders = [["g","향후 5년 매출 성장률",0,40],["margin","FCF 마진",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
   p.insertAdjacentHTML("beforeend", `<div class="card">
+  <p class="note">기본값은 단순 가정입니다. 매출 성장률과 FCF 마진은 SEC 자료의 최근 1년 값(슬라이더 범위 안으로 맞춤)이고, WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
   ${sliders.map(([k,l,a,z]) => `<label>${l}: <b id="v_${k}"></b><input type="range" id="${k}" min="${a}" max="${z}" step="0.5" value="${Math.round(init[k]*2)/2}"></label>`).join("")}
   <p>추정 주당 가치</p><div class="big" id="out"></div>
   <p class="note">위의 현재 주가와 비교해 보세요. 순현금 ${bil(netCash)}B, 희석주식수 ${bil(y.shares)}B 반영. 5년 동안 성장률과 마진이 일정하다고 가정한 단순 모형입니다. 값이 없는 차입금·투자자산 항목은 0으로 계산합니다.</p></div>
