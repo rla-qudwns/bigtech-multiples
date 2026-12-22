@@ -85,6 +85,16 @@ input[type=range]{width:100%;accent-color:var(--accent);margin-top:6px}
 .big{font-size:2.6rem;font-weight:800;margin:2px 0 6px;letter-spacing:-.02em;
   background:linear-gradient(180deg,#fff,#9fd3ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .note{color:var(--mute);font-size:.8rem}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+@media(max-width:620px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.kpi span{font-size:.78rem;color:var(--mute)}
+.kpi b{font-size:1.35rem;font-weight:800;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.kpi small{font-size:.72rem;color:var(--mute)}
+.valrow{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.up{font-size:1.05rem;font-weight:700;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.06)}
+.up.pos{color:#5ee0a0;background:rgba(94,224,160,.12)}
+.up.neg{color:#ff8a8a;background:rgba(255,138,138,.12)}
 main>.note{margin-top:40px;text-align:center}
 </style>
 </head>
@@ -95,7 +105,7 @@ main>.note{margin-top:40px;text-align:center}
 <p class="sub">로고에 마우스를 올리거나 터치한 뒤 분석 방법을 고르세요. <span id="updated"></span></p>
 <div class="grid" id="grid"></div>
 <div id="panel" aria-live="polite"></div>
-<p class="note">재무 데이터: SEC EDGAR (최근 회계연도 기준) · 시세: TradingView (지연될 수 있음) · 학습용 자료이며 투자 권유가 아닙니다.</p>
+<p class="note">재무 데이터: SEC EDGAR (최근 회계연도와 최근 분기) · 종가: Alpha Vantage (멀티플·상승여력 계산용) · 실시간 시세: TradingView (지연될 수 있음) · 학습용 자료이며 투자 권유가 아닙니다.</p>
 </main>
 <script>
 const COS = [["AAPL","애플","NASDAQ","#8e8e93","40%"],["MSFT","마이크로소프트","NASDAQ","#00a4ef","42%"],
@@ -156,18 +166,51 @@ function open_(t, mode){
   p.scrollIntoView({behavior:"smooth"});
 }
 
+const fcfS = y => fcf(y) !== null && ok(y.sbc) ? fcf(y) - y.sbc : null;
+const sum = (...v) => v.reduce((a, x) => a + (ok(x) ? x : 0), 0);
+function money(v){ return ok(v) ? "$" + v.toFixed(1) : "-"; }
+function bal(c){
+  const b = c.balance;
+  const cash = sum(b.cash, b.investments, b.investments_lt);
+  const debt = sum(b.debt_long, b.debt_short, b.op_lease, b.fin_lease);
+  return {cash, debt, net: cash - debt};
+}
+
 function value(p, c){
-  const ys = c.years;
+  const ys = [...c.years.map(y => ({...y, label: y.end.slice(0,7)})),
+              {...c.ttm, label: `TTM ~${(c.ttm.end||"").slice(0,7)}`, ttm: true}];
   const row = (label, f) => `<tr><td>${label}</td>${ys.map((y,i) => `<td>${f(y,i)}</td>`).join("")}</tr>`;
+  const growth = (y,i) => y.ttm ? pct(y.growth) : i ? pct(div(y.revenue, ys[i-1].revenue) === null ? null : y.revenue/ys[i-1].revenue - 1) : "-";
   p.insertAdjacentHTML("beforeend", `<div class="card"><table>
-  <tr><th>단위: 10억 달러</th>${ys.map(y => `<th>${y.end.slice(0,7)}</th>`).join("")}</tr>
+  <tr><th>단위: 10억 달러</th>${ys.map(y => `<th>${y.label}</th>`).join("")}</tr>
   ${row("매출", y => bil(y.revenue))}
-  ${row("매출 성장률", (y,i) => i ? pct(div(y.revenue, ys[i-1].revenue) === null ? null : y.revenue/ys[i-1].revenue - 1) : "-")}
+  ${row("매출 성장률", growth)}
   ${row("영업이익률", y => pct(div(y.op_income, y.revenue)))}
   ${row("순이익률", y => pct(div(y.net_income, y.revenue)))}
-  ${row("잉여현금흐름", y => bil(fcf(y)))}
-  ${row("FCF 마진", y => pct(div(fcf(y), y.revenue)))}
-  </table></div>`);
+  ${row("FCF (영업CF − 설비투자)", y => bil(fcf(y)))}
+  ${row("주식보상비용(SBC)", y => bil(y.sbc))}
+  ${row("FCF (SBC 차감)", y => bil(fcfS(y)))}
+  ${row("FCF 마진 (SBC 차감)", y => pct(div(fcfS(y), y.revenue)))}
+  </table><p class="note">TTM은 최근 4분기 합계(최근 회계연도 + 올해 누적 분기 − 작년 같은 누적 분기)입니다. TTM 매출 성장률은 올해 누적 분기의 전년 대비 증가율입니다.</p></div>`);
+  multiples(p, c);
+}
+
+function multiples(p, c){
+  const t = c.ttm, pr = c.price, b = bal(c);
+  const price = pr && ok(pr.close) ? pr.close : null;
+  const cap = price !== null && ok(t.shares) ? price * t.shares : null;
+  const ev = cap !== null ? cap + b.debt - b.cash : null;
+  const ebitda = ok(t.op_income) && ok(t.da) ? t.op_income + t.da : null;
+  const x = v => ok(v) ? v.toFixed(1) + "배" : "-";
+  const cell = (k, v, n) => `<div class="kpi"><span>${k}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
+  p.insertAdjacentHTML("beforeend", `<div class="card"><p>멀티플 (TTM 기준)</p><div class="kpis">
+  ${cell("주가", money(price), pr ? `${pr.source} 종가 ${pr.date}` : "주가를 받지 못함")}
+  ${cell("시가총액", cap !== null ? bil(cap) + "B" : "-", "주가 × 희석주식수")}
+  ${cell("P/E", x(div(price, t.eps)), "주가 ÷ 희석 EPS")}
+  ${cell("EV/EBITDA", x(div(ev, ebitda)), "EBITDA = 영업이익 + 감가상각비")}
+  ${cell("FCF 수익률", pct(div(fcf(t), cap)), "SBC 차감 전")}
+  ${cell("FCF 수익률", pct(div(fcfS(t), cap)), "SBC 차감 후")}
+  </div><p class="note">EV = 시가총액 + 차입금 ${bil(b.debt)}B − 현금성 자산 ${bil(b.cash)}B (${c.balance.end} 기준). 차입금에는 운용·금융리스 부채를, 현금성 자산에는 비유동 유가증권을 포함합니다. 희석주식수는 최근 분기 가중평균입니다.</p></div>`);
 }
 
 function perShare(d){
@@ -183,28 +226,32 @@ function perShare(d){
 }
 
 function dcf(p, c){
-  const y = c.years[c.years.length-1], prev = c.years[c.years.length-2], b = c.balance;
-  if (!ok(y.revenue) || !y.shares || fcf(y) === null){
+  const t = c.ttm, b = bal(c);
+  if (!ok(t.revenue) || !t.shares || fcfS(t) === null){
     p.insertAdjacentHTML("beforeend", `<div class="card">DCF에 필요한 데이터가 부족합니다.</div>`);
     return;
   }
+  const price = c.price && ok(c.price.close) ? c.price.close : null;
   const clamp = (v,a,z) => Math.min(z, Math.max(a, v));
-  const init = {g: clamp(prev ? (y.revenue/prev.revenue-1)*100 : 8, 0, 40),
-                margin: clamp(fcf(y)/y.revenue*100, 0, 60), wacc: 9, tg: 3};
-  const netCash = (b.cash||0) + (b.investments||0) - (b.debt_long||0) - (b.debt_short||0);
-  const sliders = [["g","향후 5년 매출 성장률",0,40],["margin","FCF 마진",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
+  const init = {g: clamp(ok(t.growth) ? t.growth*100 : 8, 0, 40),
+                margin: clamp(fcfS(t)/t.revenue*100, 0, 60), wacc: 9, tg: 3};
+  const netCash = b.net;
+  const sliders = [["g","향후 5년 매출 성장률",0,40],["margin","FCF 마진 (SBC 차감)",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
   p.insertAdjacentHTML("beforeend", `<div class="card">
-  <p class="note">기본값은 단순 가정입니다. 매출 성장률과 FCF 마진은 SEC 자료의 최근 1년 값(슬라이더 범위 안으로 맞춤)이고, WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
+  <p class="note">기본값은 단순 가정입니다. 매출 성장률은 SEC 자료의 최근 누적 분기 전년 대비 증가율, FCF 마진은 최근 4분기(TTM) SBC 차감 FCF 마진이며 둘 다 슬라이더 범위 안으로 맞췄습니다. WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
   ${sliders.map(([k,l,a,z]) => `<label>${l}: <b id="v_${k}"></b><input type="range" id="${k}" min="${a}" max="${z}" step="0.5" value="${Math.round(init[k]*2)/2}"></label>`).join("")}
-  <p>추정 주당 가치</p><div class="big" id="out"></div>
-  <p class="note">위의 현재 주가와 비교해 보세요. 순현금 ${bil(netCash)}B, 희석주식수 ${bil(y.shares)}B 반영. 5년 동안 성장률과 마진이 일정하다고 가정한 단순 모형입니다. 값이 없는 차입금·투자자산 항목은 0으로 계산합니다.</p></div>
+  <p>추정 주당 가치</p><div class="valrow"><div class="big" id="out"></div><div class="up" id="up"></div></div>
+  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(리스 포함 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 5년 동안 성장률과 마진이 일정하다고 가정한 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
   <div class="card"><p>민감도 (주당 가치, 달러)</p><table id="sens"></table></div>`);
   const draw = () => {
     const x = {};
     sliders.forEach(([k]) => { x[k] = +$("#"+k).value; $("#v_"+k).textContent = x[k]+"%"; x[k] /= 100; });
-    const base = {...x, rev:y.revenue, shares:y.shares, netCash};
-    const money = v => v === null ? "-" : "$" + v.toFixed(1);
-    $("#out").textContent = money(perShare(base));
+    const base = {...x, rev:t.revenue, shares:t.shares, netCash};
+    const v = perShare(base);
+    $("#out").textContent = money(v);
+    const up = price !== null && ok(v) ? v / price - 1 : null;
+    $("#up").textContent = up === null ? "" : `상승여력 ${up >= 0 ? "+" : ""}${(up*100).toFixed(1)}%`;
+    $("#up").className = "up " + (up === null ? "" : up >= 0 ? "pos" : "neg");
     const ws = [-.01,-.005,0,.005,.01].map(d => x.wacc+d), gs = [-.01,-.005,0,.005,.01].map(d => x.tg+d);
     $("#sens").innerHTML = `<tr><th>WACC \\ 영구성장률</th>${gs.map(g => `<th>${pct(g)}</th>`).join("")}</tr>` +
       ws.map(w => `<tr><td>${pct(w)}</td>${gs.map(g => `<td>${money(perShare({...base,wacc:w,tg:g}))}</td>`).join("")}</tr>`).join("");
