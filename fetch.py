@@ -1,5 +1,5 @@
-"""SEC EDGAR에서 재무 데이터를, Stooq에서 전일 종가를 받아 data.json을 만든다."""
-import csv, io, json, os, time, urllib.request
+"""SEC EDGAR에서 재무 데이터를, Alpha Vantage에서 최근 종가를 받아 data.json을 만든다."""
+import json, os, time, urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 
@@ -15,9 +15,12 @@ FLOW = {
     "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"],
     "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
     "da": ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
-           "DepreciationAndAmortization", "DepreciationAmortizationAndOther"],
+           "DepreciationAndAmortization", "DepreciationAmortizationAndOther",
+           "CostOfGoodsAndServicesSoldDepreciationAndAmortization"],
     "eps": ["EarningsPerShareDiluted"],
 }
+# 감가상각비를 한 줄로 공시하지 않는 회사는 감가상각 + 무형자산상각을 더한다
+DA_PARTS = ["Depreciation", "AmortizationOfIntangibleAssets"]
 SHARES = ["WeightedAverageNumberOfDilutedSharesOutstanding"]
 STOCK = {
     "cash": ["CashAndCashEquivalentsAtCarryingValue"],
@@ -151,11 +154,26 @@ def build(facts, cik, agent):
 
     # 최근 4분기(TTM)
     t = {"end": None}
+    got = ttm(facts, FLOW["revenue"])
+    if got:
+        t["revenue"], t["end"], t["growth"] = got
     for k, tags in FLOW.items():
+        if k == "revenue":
+            continue
         got = ttm(facts, tags)
-        t[k] = got[0] if got else None
-        if k == "revenue" and got:
-            t["end"], t["growth"] = got[1], got[2]
+        # 매출과 같은 기간의 값만 쓴다 (오래된 항목이 섞이지 않게)
+        t[k] = got[0] if got and got[1] == t["end"] else None
+    # 감가상각비 대체: 감가상각 + 무형자산상각
+    if t.get("da") is None:
+        parts = [ttm(facts, [p]) for p in DA_PARTS]
+        if parts[0] and parts[0][1] == t["end"]:
+            t["da"] = parts[0][0] + (parts[1][0] if parts[1] and parts[1][1] == t["end"] else 0)
+            t["da_source"] = "+".join(DA_PARTS)
+    for y in years:
+        if y["da"] is None:
+            dep = annual(facts, [DA_PARTS[0]]).get(y["end"])
+            if dep is not None:
+                y["da"] = dep + (annual(facts, [DA_PARTS[1]]).get(y["end"]) or 0)
     if t.get("growth") is None and len(years) >= 2 and years[-2]["revenue"]:
         t["growth"] = years[-1]["revenue"] / years[-2]["revenue"] - 1
     t["shares"] = recent_shares(facts)
@@ -190,30 +208,49 @@ def build(facts, cik, agent):
     balance["sources"] = src
     return {"years": years, "ttm": t, "balance": balance}
 
-def stooq_price(ticker):
-    """Stooq 무료 CSV(키 없음)에서 최근 종가와 날짜."""
-    url = f"https://stooq.com/q/l/?s={ticker.lower()}.us&f=sd2t2c&h&e=csv"
-    req = urllib.request.Request(url, headers={"User-Agent": "bigtech-multiples"})
-    with urllib.request.urlopen(req, timeout=30) as res:
-        row = next(csv.DictReader(io.StringIO(res.read().decode())))
-    return {"close": float(row["Close"]), "date": row["Date"], "source": "Stooq"}
+def av_price(ticker, key):
+    """Alpha Vantage 무료 API(GLOBAL_QUOTE)에서 최근 종가와 거래일."""
+    url = f"https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol={ticker}&apikey={key}"
+    with urllib.request.urlopen(urllib.request.Request(url), timeout=30) as res:
+        q = json.loads(res.read().decode()).get("Global Quote") or {}
+    if not q.get("05. price"):
+        raise ValueError("응답에 종가가 없음 (키 또는 호출 한도 확인)")
+    return {"close": float(q["05. price"]), "date": q["07. latest trading day"], "source": "Alpha Vantage"}
+
+def da_tags(facts):
+    """로그용: 감가상각 관련 항목 이름과 가장 최근 기간 말일 (회사 자체 항목 포함)."""
+    out = {}
+    for ns, tags in facts.items():
+        for tag, body in tags.items():
+            if "Depreciation" in tag or tag == "AmortizationOfIntangibleAssets":
+                ends = [r["end"] for u in body.get("units", {}).values() for r in u if "start" in r]
+                if ends:
+                    out[f"{ns}:{tag}"] = max(ends)
+    return out
 
 def main():
     agent = f"bigtech-multiples {os.environ['SEC_EMAIL']}"
+    key = os.environ.get("ALPHAVANTAGE_KEY", "").strip()
+    if not key:
+        print("ALPHAVANTAGE_KEY 비밀값이 없어 종가는 건너뜀")
     result = {}
     for ticker, cik in COMPANIES.items():
         url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
-        c = build(json.loads(sec_get(url, agent))["facts"], cik, agent)
-        try:
-            c["price"] = stooq_price(ticker)
-        except Exception as e:
-            print("   주가 조회 실패:", e)
-            c["price"] = None
+        facts = json.loads(sec_get(url, agent))["facts"]
+        c = build(facts, cik, agent)
+        c["price"] = None
+        if key:
+            try:
+                c["price"] = av_price(ticker, key)
+            except Exception as e:
+                print("   주가 조회 실패:", type(e).__name__, e)
+            time.sleep(13)   # 무료 키는 분당 호출 수가 적다
         result[ticker] = c
         print(ticker, "FY", c["years"][-1]["end"], "TTM", c["ttm"]["end"], "잔액", c["balance"]["end"])
         print("   TTM:", {k: v for k, v in c["ttm"].items()})
         print("   잔액:", c["balance"])
         print("   주가:", c["price"])
+        print("   감가상각 항목:", da_tags(facts))
         time.sleep(0.5)
     with open("data.json", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).date().isoformat(), "companies": result}, f)
