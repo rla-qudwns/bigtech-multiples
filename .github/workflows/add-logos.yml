@@ -1,0 +1,50 @@
+name: add-logos
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  logos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download logos from Wikimedia Commons (checked by SHA-1)
+        run: |
+          mkdir -p logos
+          UA="bigtech-multiples-site/1.0 (GitHub Actions; static analysis site)"
+          while read -r t url sha; do
+            curl -fsSL -A "$UA" -o "logos/$t.svg" "$url"
+            echo "$sha  logos/$t.svg" | sha1sum -c -
+          done <<'EOF'
+          AAPL https://upload.wikimedia.org/wikipedia/commons/f/fa/Apple_logo_black.svg d946195781dd40defa310b6a8d2f29b86df6a4ed
+          MSFT https://upload.wikimedia.org/wikipedia/commons/4/44/Microsoft_logo.svg 5b170117926ae5a5e451aa24676b5a124c2fa122
+          NVDA https://upload.wikimedia.org/wikipedia/commons/a/a4/NVIDIA_logo.svg 4f3f9df038b8d1a1b0371bfb056e0530aa19c5a8
+          GOOGL https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg 2cc789a02534557380d92124e2f8b9483d198fb3
+          AMZN https://upload.wikimedia.org/wikipedia/commons/4/4a/Amazon_icon.svg 8fff4ec727ab9280d2c966528fd1d3b2d17fcbdd
+          META https://upload.wikimedia.org/wikipedia/commons/0/05/Meta_Platforms_Inc._logo_%28cropped%29.svg fb40c58a5019c97ac199683fbf855ed7afb7ad38
+          AVGO https://upload.wikimedia.org/wikipedia/commons/5/58/Broadcom_logo_%282016-present%29.svg 44bc14b4bc5a6dcaad68953a352462b7f7ce55d5
+          TSLA https://upload.wikimedia.org/wikipedia/commons/b/bb/Tesla_T_symbol.svg c786cef479c70ff8bb2ab24ed4d686a754e2fabc
+          EOF
+          cat > logos/CREDITS.md <<'EOF'
+          # 로고 출처
+
+          모두 Wikimedia Commons 원본 파일을 크기 외에는 바꾸지 않고 저장했습니다. 각 로고는 해당 회사의 상표입니다.
+
+          | 파일 | 원본 | 라이선스 |
+          |---|---|---|
+          | AAPL.svg | https://commons.wikimedia.org/wiki/File:Apple_logo_black.svg | Public domain |
+          | MSFT.svg | https://commons.wikimedia.org/wiki/File:Microsoft_logo.svg | Public domain |
+          | NVDA.svg | https://commons.wikimedia.org/wiki/File:NVIDIA_logo.svg | Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0) |
+          | GOOGL.svg | https://commons.wikimedia.org/wiki/File:Google_%22G%22_logo.svg | Public domain |
+          | AMZN.svg | https://commons.wikimedia.org/wiki/File:Amazon_icon.svg | Public domain |
+          | META.svg | https://commons.wikimedia.org/wiki/File:Meta_Platforms_Inc._logo_(cropped).svg | Public domain |
+          | AVGO.svg | https://commons.wikimedia.org/wiki/File:Broadcom_logo_(2016-present).svg | Public domain |
+          | TSLA.svg | https://commons.wikimedia.org/wiki/File:Tesla_T_symbol.svg | Public domain |
+          EOF
+          ls -la logos
+      - name: Commit logos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add logos
+          git diff --cached --quiet || git commit -m "Add company logos from Wikimedia Commons"
+          git push
