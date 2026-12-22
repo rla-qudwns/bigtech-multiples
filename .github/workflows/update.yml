@@ -20,6 +20,7 @@ jobs:
       - run: python fetch.py
         env:
           SEC_EMAIL: ${{ secrets.SEC_EMAIL }}
+          ALPHAVANTAGE_KEY: ${{ secrets.ALPHAVANTAGE_KEY }}
       - run: mkdir _site && cp -r index.html data.json logos _site/
       - uses: actions/upload-pages-artifact@v3
         with:
