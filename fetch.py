@@ -231,7 +231,8 @@ def av_call(params, key):
     with urllib.request.urlopen(urllib.request.Request(url), timeout=30) as res:
         d = json.loads(res.read().decode())
     if "Information" in d or "Note" in d:
-        raise ValueError("호출 한도에 걸림 또는 키 문제")
+        msg = str(d.get("Information") or d.get("Note")).replace(key, "***")[:300]
+        raise ValueError("Alpha Vantage 안내: " + msg)
     return d
 
 def num(v):
