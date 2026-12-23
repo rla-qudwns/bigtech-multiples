@@ -106,7 +106,7 @@ main>.note{margin-top:40px;text-align:center}
 <p class="sub">로고에 마우스를 올리거나 터치한 뒤 분석 방법을 고르세요. <span id="updated"></span></p>
 <div class="grid" id="grid"></div>
 <div id="panel" aria-live="polite"></div>
-<p class="note">재무 데이터: SEC EDGAR (최근 회계연도와 최근 분기) · 종가: Alpha Vantage (멀티플·상승여력 계산용) · 실시간 시세: TradingView (지연될 수 있음) · 학습용 자료이며 투자 권유가 아닙니다.</p>
+<p class="note">재무 데이터: SEC EDGAR (최근 회계연도와 최근 분기) · 종가·Forward P/E·PEG: Alpha Vantage (Forward P/E·PEG는 애널리스트 추정치) · 실시간 시세: TradingView (지연될 수 있음) · 학습용 자료이며 투자 권유가 아닙니다.</p>
 </main>
 <script>
 const COS = [["AAPL","애플","NASDAQ","#8e8e93","40%"],["MSFT","마이크로소프트","NASDAQ","#00a4ef","42%"],
@@ -173,7 +173,7 @@ function money(v){ return ok(v) ? "$" + v.toFixed(1) : "-"; }
 function bal(c){
   const b = c.balance;
   const cash = sum(b.cash, b.investments, b.investments_lt);
-  const debt = sum(b.debt_long, b.debt_short, b.op_lease, b.fin_lease);
+  const debt = sum(b.debt_long, b.debt_short, b.fin_lease);   // 운용리스는 뺀다: EBITDA가 이미 운용리스 비용을 뺀 미국 회계 숫자라서
   return {cash, debt, net: cash - debt};
 }
 
@@ -197,21 +197,24 @@ function value(p, c){
 }
 
 function multiples(p, c){
-  const t = c.ttm, pr = c.price, b = bal(c);
+  const t = c.ttm, pr = c.price, b = bal(c), ov = c.overview;
   const price = pr && ok(pr.close) ? pr.close : null;
   const cap = price !== null && ok(t.shares) ? price * t.shares : null;
   const ev = cap !== null ? cap + b.debt - b.cash : null;
   const ebitda = ok(t.op_income) && ok(t.da) ? t.op_income + t.da : null;
   const x = v => ok(v) ? v.toFixed(1) + "배" : "-";
   const cell = (k, v, n) => `<div class="kpi"><span>${k}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
-  p.insertAdjacentHTML("beforeend", `<div class="card"><p>멀티플 (TTM 기준)</p><div class="kpis">
+  p.insertAdjacentHTML("beforeend", `<div class="card"><p>멀티플 (Forward P/E·PEG 외에는 TTM 기준)</p><div class="kpis">
   ${cell("주가", money(price), pr ? `${pr.source} 종가 ${pr.date}` : "주가를 받지 못함")}
   ${cell("시가총액", cap !== null ? bil(cap) + "B" : "-", "주가 × 희석주식수")}
   ${cell("P/E", x(div(price, t.eps)), "주가 ÷ 희석 EPS")}
+  ${cell("Forward P/E", x(ov ? ov.forward_pe : null), "애널리스트 추정 EPS 기준")}
+  ${cell("PEG", ok(ov && ov.peg) ? ov.peg.toFixed(2) : "-", "P/E ÷ 예상 이익 성장률")}
   ${cell("EV/EBITDA", x(div(ev, ebitda)), "EBITDA = 영업이익 + 감가상각비")}
   ${cell("FCF 수익률", pct(div(fcf(t), cap)), "SBC 차감 전")}
   ${cell("FCF 수익률", pct(div(fcfS(t), cap)), "SBC 차감 후")}
-  </div><p class="note">EV = 시가총액 + 차입금 ${bil(b.debt)}B − 현금성 자산 ${bil(b.cash)}B (${c.balance.end} 기준). 차입금에는 운용·금융리스 부채를, 현금성 자산에는 비유동 유가증권을 포함합니다. 희석주식수는 최근 분기 가중평균입니다.</p></div>`);
+  </div><p class="note">EV = 시가총액 + 차입금 ${bil(b.debt)}B − 현금성 자산 ${bil(b.cash)}B (${c.balance.end} 기준). 차입금에는 금융리스 부채만 넣고 운용리스 부채는 뺐습니다. 미국 회계에서는 운용리스 비용이 영업이익과 EBITDA에서 이미 빠지므로, 분자(EV)와 분모(EBITDA)를 같은 기준으로 맞추기 위해서입니다. 현금성 자산에는 비유동 유가증권을 포함합니다. 희석주식수는 최근 분기 가중평균입니다.</p>
+  <p class="note">${ov ? `Forward P/E와 PEG는 Alpha Vantage가 애널리스트 추정치로 계산해 제공한 값입니다(${ov.fetched} 조회, 7일마다 갱신). PEG의 성장률도 Alpha Vantage 기준이고, 위 멀티플과 기준 주가가 다를 수 있습니다.` : "Forward P/E와 PEG는 Alpha Vantage 기업 개요를 아직 받지 못했습니다."}</p></div>`);
 }
 
 function perShare(d){
@@ -242,7 +245,7 @@ function dcf(p, c){
   <p class="note">기본값은 단순 가정입니다. 매출 성장률은 SEC 자료의 최근 누적 분기 전년 대비 증가율, FCF 마진은 최근 4분기(TTM) SBC 차감 FCF 마진이며 둘 다 슬라이더 범위 안으로 맞췄습니다. WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
   ${sliders.map(([k,l,a,z]) => `<label>${l}: <b id="v_${k}"></b><input type="range" id="${k}" min="${a}" max="${z}" step="0.5" value="${Math.round(init[k]*2)/2}"></label>`).join("")}
   <p>추정 주당 가치</p><div class="valrow"><div class="big" id="out"></div><div class="up" id="up"></div></div>
-  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(리스 포함 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 5년 동안 성장률과 마진이 일정하다고 가정한 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
+  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(금융리스 포함, 운용리스 제외 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 5년 동안 성장률과 마진이 일정하다고 가정한 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
   <div class="card"><p>민감도 (주당 가치, 달러)</p><table id="sens"></table></div>`);
   const draw = () => {
     const x = {};
