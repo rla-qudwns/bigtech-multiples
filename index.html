@@ -207,16 +207,29 @@ function multiples(p, c){
   const ebitda = ok(t.op_income) && ok(t.da) ? t.op_income + t.da : null;
   const x = v => ok(v) ? v.toFixed(1) + "배" : "-";
   const cell = (k, v, n) => `<div class="kpi"><span>${k}</span><b>${v}</b>${n ? `<small>${n}</small>` : ""}</div>`;
+  const oneOff = ok(t.net_income) && ok(t.op_income) && t.op_income > 0 && t.net_income > t.op_income;
+  const opPE = oneOff ? div(cap, t.op_income * (1 - 0.17)) : null;
   p.insertAdjacentHTML("beforeend", `<div class="card"><p>멀티플 (TTM 기준, PEG는 과거 3년 이익 증가율)</p><div class="kpis">
   ${cell("주가", money(price), pr ? `${pr.source} 종가 ${pr.date}` : "주가를 받지 못함")}
   ${cell("시가총액", cap !== null ? bil(cap) + "B" : "-", "주가 × 희석주식수")}
-  ${cell("P/E", x(div(price, t.eps)), "주가 ÷ 희석 EPS")}
+  ${cell("P/E", x(div(price, t.eps)), oneOff ? "⚠ 영업 외 이익 포함, 아래 설명 참고" : "주가 ÷ 희석 EPS")}
+  ${oneOff ? cell("P/E (영업이익 기준)", x(opPE), "시가총액 ÷ 영업이익 × (1 − 17%)") : ""}
   ${cell("PEG (과거 기준)", ok(cagr) && cagr > 0 && ok(div(price, t.eps)) ? (div(price, t.eps) / (cagr * 100)).toFixed(2) : "-", ok(cagr) && cagr > 0 ? `P/E ÷ EPS 3년 연평균 증가율 ${(cagr * 100).toFixed(1)}%` : "적자 연도나 이익 감소로 계산 안 함")}
   ${cell("EV/EBITDA", x(div(ev, ebitda)), "EBITDA = 영업이익 + 감가상각비")}
   ${cell("FCF 수익률", pct(div(fcf(t), cap)), "SBC 차감 전")}
   ${cell("FCF 수익률", pct(div(fcfS(t), cap)), "SBC 차감 후")}
   </div><p class="note">EV = 시가총액 + 차입금 ${bil(b.debt)}B − 현금성 자산 ${bil(b.cash)}B (${c.balance.end} 기준). 차입금에는 금융리스 부채만 넣고 운용리스 부채는 뺐습니다. 미국 회계에서는 운용리스 비용이 영업이익과 EBITDA에서 이미 빠지므로, 분자(EV)와 분모(EBITDA)를 같은 기준으로 맞추기 위해서입니다. 현금성 자산에는 비유동 유가증권을 포함합니다. 희석주식수는 최근 분기 가중평균입니다.</p>
+  ${oneOff ? `<p class="note">⚠ TTM 순이익(${bil(t.net_income)}B)이 영업이익(${bil(t.op_income)}B)보다 큽니다. 투자 평가이익 같은 영업 외 이익이 섞여 P/E와 PEG가 실제보다 낮게 보일 수 있습니다. 영업이익 기준 P/E는 세율 17%를 가정한 참고값입니다.</p>` : ""}
   <p class="note">PEG는 애널리스트 예상이 아니라 과거 기준입니다. TTM P/E를 ${ys.length >= 4 ? `${ys[ys.length - 4].end.slice(0, 4)}~${ys[ys.length - 1].end.slice(0, 4)} 회계연도` : "최근 3년"} 희석 EPS 연평균 증가율(%)로 나눴습니다. 시작이나 끝 연도가 적자면 계산하지 않습니다. 과거 성장이 앞으로도 이어진다는 보장은 없습니다.</p></div>`);
+}
+
+// 정상화 FCF 마진 = TTM 영업CF 마진 − TTM 주식보상 비율 − 최근 4개 회계연도 평균 설비투자 비율
+function normMargin(c){
+  const t = c.ttm;
+  const capex = c.years.filter(y => ok(y.capex) && y.revenue).map(y => y.capex / y.revenue);
+  if (!t.revenue || !ok(t.cfo) || !ok(t.sbc) || !capex.length) return null;
+  const avg = capex.reduce((a, v) => a + v, 0) / capex.length;
+  return {margin: (t.cfo - t.sbc) / t.revenue - avg, capex: avg};
 }
 
 function perShare(d){
@@ -224,7 +237,7 @@ function perShare(d){
   let rev = d.rev, pv = 0, last = 0;
   for (let n = 1; n <= 5; n++){
     rev *= 1 + d.g;
-    last = rev * d.margin;
+    last = rev * (d.start + (d.margin - d.start) * n / 5);   // 현재 마진에서 목표 마진으로 5년간 직선 이동
     pv += last / (1 + d.wacc) ** n;
   }
   const tv = last * (1 + d.tg) / (d.wacc - d.tg);
@@ -233,26 +246,27 @@ function perShare(d){
 
 function dcf(p, c){
   const t = c.ttm, b = bal(c);
-  if (!ok(t.revenue) || !t.shares || fcfS(t) === null){
+  const nm = normMargin(c);
+  if (!ok(t.revenue) || !t.shares || fcfS(t) === null || !nm){
     p.insertAdjacentHTML("beforeend", `<div class="card">DCF에 필요한 데이터가 부족합니다.</div>`);
     return;
   }
   const price = c.price && ok(c.price.close) ? c.price.close : null;
   const clamp = (v,a,z) => Math.min(z, Math.max(a, v));
   const init = {g: clamp(ok(t.growth) ? t.growth*100 : 8, 0, 40),
-                margin: clamp(fcfS(t)/t.revenue*100, 0, 60), wacc: 9, tg: 3};
+                margin: clamp(nm.margin*100, 0, 60), wacc: 9, tg: 3};
   const netCash = b.net;
-  const sliders = [["g","향후 5년 매출 성장률",0,40],["margin","FCF 마진 (SBC 차감)",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
+  const sliders = [["g","향후 5년 매출 성장률",0,40],["margin","5년 뒤 FCF 마진 (SBC 차감)",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
   p.insertAdjacentHTML("beforeend", `<div class="card">
-  <p class="note">기본값은 단순 가정입니다. 매출 성장률은 SEC 자료의 최근 누적 분기 전년 대비 증가율, FCF 마진은 최근 4분기(TTM) SBC 차감 FCF 마진이며 둘 다 슬라이더 범위 안으로 맞췄습니다. WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
+  <p class="note">기본값은 단순 가정입니다. 매출 성장률은 SEC 자료의 최근 누적 분기 전년 대비 증가율, 현재 TTM FCF 마진(SBC 차감)은 ${pct(fcfS(t)/t.revenue)}입니다. 5년 뒤 마진 기본값 ${pct(nm.margin)}는 설비투자 비율이 최근 4개 회계연도 평균(${pct(nm.capex)})으로 돌아간다고 가정한 값이며, 그 사이는 직선으로 이동합니다. 투자가 계속 늘면 실제 가치는 이보다 낮을 수 있습니다. WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
   ${sliders.map(([k,l,a,z]) => `<label>${l}: <b id="v_${k}"></b><input type="range" id="${k}" min="${a}" max="${z}" step="0.5" value="${Math.round(init[k]*2)/2}"></label>`).join("")}
   <p>추정 주당 가치</p><div class="valrow"><div class="big" id="out"></div><div class="up" id="up"></div></div>
-  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(금융리스 포함, 운용리스 제외 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 5년 동안 성장률과 마진이 일정하다고 가정한 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
+  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(금융리스 포함, 운용리스 제외 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 5년 동안 성장률이 일정하다고 가정한 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
   <div class="card"><p>민감도 (주당 가치, 달러)</p><table id="sens"></table></div>`);
   const draw = () => {
     const x = {};
     sliders.forEach(([k]) => { x[k] = +$("#"+k).value; $("#v_"+k).textContent = x[k]+"%"; x[k] /= 100; });
-    const base = {...x, rev:t.revenue, shares:t.shares, netCash};
+    const base = {...x, start:fcfS(t)/t.revenue, rev:t.revenue, shares:t.shares, netCash};
     const v = perShare(base);
     $("#out").textContent = money(v);
     const up = price !== null && ok(v) ? v / price - 1 : null;
