@@ -1,4 +1,4 @@
-"""SEC EDGAR에서 재무 데이터를, Alpha Vantage에서 최근 종가를 받아 data.json을 만든다."""
+"""SEC EDGAR에서 재무 데이터를, Alpha Vantage에서 최근 종가와 기업 개요(Forward P/E·PEG)를 받아 data.json을 만든다."""
 import json, os, time, urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -210,9 +210,7 @@ def build(facts, cik, agent):
 
 def av_price(ticker, key):
     """Alpha Vantage 무료 API(GLOBAL_QUOTE)에서 최근 종가와 거래일."""
-    url = f"https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol={ticker}&apikey={key}"
-    with urllib.request.urlopen(urllib.request.Request(url), timeout=30) as res:
-        q = json.loads(res.read().decode()).get("Global Quote") or {}
+    q = av_call(f"function=GLOBAL_QUOTE&symbol={ticker}", key).get("Global Quote") or {}
     if not q.get("05. price"):
         raise ValueError("응답에 종가가 없음 (키 또는 호출 한도 확인)")
     return {"close": float(q["05. price"]), "date": q["07. latest trading day"], "source": "Alpha Vantage"}
@@ -228,30 +226,87 @@ def da_tags(facts):
                     out[f"{ns}:{tag}"] = max(ends)
     return out
 
+def av_call(params, key):
+    url = "https://www.alphavantage.co/query?" + params + f"&apikey={key}"
+    with urllib.request.urlopen(urllib.request.Request(url), timeout=30) as res:
+        d = json.loads(res.read().decode())
+    if "Information" in d or "Note" in d:
+        raise ValueError("호출 한도에 걸림 또는 키 문제")
+    return d
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None   # "None", "-", 빈 값
+
+def av_overview(ticker, key):
+    """Alpha Vantage 기업 개요(OVERVIEW)의 애널리스트 추정 기반 멀티플."""
+    d = av_call(f"function=OVERVIEW&symbol={ticker}", key)
+    if d.get("Symbol") != ticker:
+        raise ValueError("응답에 기업 개요가 없음")
+    return {"forward_pe": num(d.get("ForwardPE")), "peg": num(d.get("PEGRatio")),
+            "trailing_pe": num(d.get("TrailingPE")), "latest_quarter": d.get("LatestQuarter"),
+            "fetched": datetime.now(timezone.utc).date().isoformat(), "source": "Alpha Vantage"}
+
+def previous_data():
+    """지난번 배포된 data.json. 호출이 실패하면 이전 값을 그대로 쓰기 위함."""
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" not in repo:
+        return {}
+    owner, name = repo.split("/", 1)
+    try:
+        with urllib.request.urlopen(f"https://{owner.lower()}.github.io/{name}/data.json", timeout=30) as res:
+            return json.loads(res.read().decode()).get("companies", {})
+    except Exception as e:
+        print("이전 data.json을 못 읽음:", type(e).__name__, e)
+        return {}
+
+def overview_stale(prev):
+    """기업 개요는 천천히 바뀌므로 7일에 한 번만 새로 받는다 (무료 한도 하루 25회)."""
+    ov = (prev or {}).get("overview")
+    if not ov or not ov.get("fetched"):
+        return True
+    age = datetime.now(timezone.utc).date() - datetime.fromisoformat(ov["fetched"]).date()
+    return age.days >= 7
+
 def main():
     agent = f"bigtech-multiples {os.environ['SEC_EMAIL']}"
     key = os.environ.get("ALPHAVANTAGE_KEY", "").strip()
     if not key:
-        print("ALPHAVANTAGE_KEY 비밀값이 없어 종가는 건너뜀")
+        print("ALPHAVANTAGE_KEY 비밀값이 없어 종가와 기업 개요는 건너뜀")
+    prev = previous_data()
     result = {}
     for ticker, cik in COMPANIES.items():
         url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
         facts = json.loads(sec_get(url, agent))["facts"]
         c = build(facts, cik, agent)
-        c["price"] = None
-        if key:
-            try:
-                c["price"] = av_price(ticker, key)
-            except Exception as e:
-                print("   주가 조회 실패:", type(e).__name__, e)
-            time.sleep(13)   # 무료 키는 분당 호출 수가 적다
+        p = prev.get(ticker, {})
+        c["price"] = p.get("price")
+        c["overview"] = p.get("overview")
         result[ticker] = c
         print(ticker, "FY", c["years"][-1]["end"], "TTM", c["ttm"]["end"], "잔액", c["balance"]["end"])
         print("   TTM:", {k: v for k, v in c["ttm"].items()})
         print("   잔액:", c["balance"])
-        print("   주가:", c["price"])
         print("   감가상각 항목:", da_tags(facts))
         time.sleep(0.5)
+    if key:
+        # 기업 개요를 먼저 받는다: 7일에 한 번이라 한도에 걸려도 다음 날 종가로 채워진다
+        for ticker, c in result.items():
+            if overview_stale(c):
+                try:
+                    c["overview"] = av_overview(ticker, key)
+                except Exception as e:
+                    print("  ", ticker, "기업 개요 조회 실패, 이전 값 유지:", type(e).__name__, e)
+                time.sleep(13)   # 무료 키는 분당 호출 수가 적다
+            print("  ", ticker, "기업 개요:", c["overview"])
+        for ticker, c in result.items():
+            try:
+                c["price"] = av_price(ticker, key)
+            except Exception as e:
+                print("  ", ticker, "주가 조회 실패, 이전 값 유지:", type(e).__name__, e)
+            time.sleep(13)
+            print("  ", ticker, "주가:", c["price"])
     with open("data.json", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).date().isoformat(), "companies": result}, f)
 
