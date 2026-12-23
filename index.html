@@ -232,16 +232,50 @@ function normMargin(c){
   return {margin: (t.cfo - t.sbc) / t.revenue - avg, capex: avg};
 }
 
+const YEARS = 10;
+// 성장률: 1년차 g에서 10년차 영구성장률까지 해마다 같은 폭으로 줄어든다.
+// 마진: 현재 마진에서 5년차 목표 마진까지 직선으로 이동한 뒤 6~10년차는 목표 마진 유지.
+function growthAt(d, n){ return d.g + (d.tg - d.g) * (n - 1) / (YEARS - 1); }
 function perShare(d){
   if (d.wacc <= d.tg) return null;
   let rev = d.rev, pv = 0, last = 0;
-  for (let n = 1; n <= 5; n++){
-    rev *= 1 + d.g;
-    last = rev * (d.start + (d.margin - d.start) * n / 5);   // 현재 마진에서 목표 마진으로 5년간 직선 이동
+  for (let n = 1; n <= YEARS; n++){
+    rev *= 1 + growthAt(d, n);
+    last = rev * (d.start + (d.margin - d.start) * Math.min(n, 5) / 5);
     pv += last / (1 + d.wacc) ** n;
   }
   const tv = last * (1 + d.tg) / (d.wacc - d.tg);
-  return (pv + tv / (1 + d.wacc) ** 5 + d.netCash) / d.shares;
+  return (pv + tv / (1 + d.wacc) ** YEARS + d.netCash) / d.shares;
+}
+
+// 역산 DCF: 다른 가정은 그대로 두고, 주당 가치가 지금 종가와 같아지는 1년차 매출 성장률을 찾는다.
+function impliedGrowth(base, price){
+  if (!ok(price) || base.wacc <= base.tg) return {state: "none"};
+  const f = g => perShare({...base, g}) - price;
+  const lo = -0.5, hi = 2.0, steps = 250;
+  let a = lo, fa = f(a);
+  if (!ok(fa)) return {state: "none"};
+  if (fa === 0) return {state: "ok", g: a};
+  for (let i = 1; i <= steps; i++){
+    const b = lo + (hi - lo) * i / steps, fb = f(b);
+    if (!ok(fb)) return {state: "none"};
+    if (fb === 0) return {state: "ok", g: b};
+    if ((fa < 0) !== (fb < 0)){
+      let x = a, y = b, fx = fa;
+      for (let k = 0; k < 60; k++){
+        const m = (x + y) / 2, fm = f(m);
+        if ((fx < 0) === (fm < 0)){ x = m; fx = fm; } else { y = m; }
+      }
+      return {state: "ok", g: (x + y) / 2};
+    }
+    a = b; fa = fb;
+  }
+  return {state: fa < 0 ? "above" : "below"};
+}
+function avgGrowth(d){
+  let m = 1;
+  for (let n = 1; n <= YEARS; n++) m *= 1 + growthAt(d, n);
+  return Math.pow(m, 1 / YEARS) - 1;
 }
 
 function dcf(p, c){
@@ -253,15 +287,17 @@ function dcf(p, c){
   }
   const price = c.price && ok(c.price.close) ? c.price.close : null;
   const clamp = (v,a,z) => Math.min(z, Math.max(a, v));
-  const init = {g: clamp(ok(t.growth) ? t.growth*100 : 8, 0, 40),
+  const rawG = ok(t.growth) ? t.growth*100 : 8;
+  const init = {g: clamp(rawG, 0, 40),
                 margin: clamp(nm.margin*100, 0, 60), wacc: 9, tg: 3};
   const netCash = b.net;
-  const sliders = [["g","향후 5년 매출 성장률",0,40],["margin","5년 뒤 FCF 마진 (SBC 차감)",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
+  const sliders = [["g","1년차 매출 성장률 (10년차까지 영구성장률로 감소)",0,40],["margin","5년차 이후 FCF 마진 (SBC 차감)",0,60],["wacc","WACC",6,15],["tg","영구성장률",0,5]];
   p.insertAdjacentHTML("beforeend", `<div class="card">
-  <p class="note">기본값은 단순 가정입니다. 매출 성장률은 SEC 자료의 최근 누적 분기 전년 대비 증가율, 현재 TTM FCF 마진(SBC 차감)은 ${pct(fcfS(t)/t.revenue)}입니다. 5년 뒤 마진 기본값 ${pct(nm.margin)}는 설비투자 비율이 최근 4개 회계연도 평균(${pct(nm.capex)})으로 돌아간다고 가정한 값이며, 그 사이는 직선으로 이동합니다. 투자가 계속 늘면 실제 가치는 이보다 낮을 수 있습니다. WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
+  <p class="note">기본값은 단순 가정입니다. 예측 기간은 10년입니다. 매출 성장률 슬라이더는 1년차 성장률이고, 해마다 같은 폭으로 줄어 10년차에는 영구성장률과 같아집니다. 1년차 기본값은 SEC 자료의 최근 누적 분기 전년 대비 증가율${rawG > 40 ? `(${rawG.toFixed(1)}%)을 슬라이더 상한 40%로 낮춘 값` : rawG < 0 ? `(${rawG.toFixed(1)}%)을 슬라이더 하한 0%로 올린 값` : ""}입니다. 현재 TTM FCF 마진(SBC 차감)은 ${pct(fcfS(t)/t.revenue)}이고, 5년차까지 목표 마진으로 직선 이동한 뒤 6~10년차는 그 마진을 유지합니다. 목표 마진 기본값 ${pct(nm.margin)}${nm.margin > 0.6 ? "(상한 60%로 낮춤)" : nm.margin < 0 ? "(하한 0%로 올림)" : ""}는 설비투자 비율이 최근 4개 회계연도 평균(${pct(nm.capex)})으로 돌아간다고 가정한 값입니다. 투자가 계속 늘면 실제 가치는 이보다 낮을 수 있습니다. WACC 9%, 영구성장률 3%는 회사별로 추정한 값이 아닙니다. 슬라이더로 직접 바꿔 보세요.</p>
   ${sliders.map(([k,l,a,z]) => `<label>${l}: <b id="v_${k}"></b><input type="range" id="${k}" min="${a}" max="${z}" step="0.5" value="${Math.round(init[k]*2)/2}"></label>`).join("")}
   <p>추정 주당 가치</p><div class="valrow"><div class="big" id="out"></div><div class="up" id="up"></div></div>
-  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(금융리스 포함, 운용리스 제외 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 5년 동안 성장률이 일정하다고 가정한 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
+  <p>역산 DCF: 지금 종가를 설명하는 1년차 매출 성장률</p><div class="valrow"><div class="big" id="imp"></div></div><p class="note" id="impnote"></p>
+  <p class="note">${price !== null ? `상승여력은 ${c.price.source} ${c.price.date} 종가 $${price.toFixed(2)} 대비입니다. ` : "주가를 받지 못해 상승여력은 계산하지 않았습니다. "}TTM 매출 ${bil(t.revenue)}B, 순현금 ${bil(netCash)}B(금융리스 포함, 운용리스 제외 차입금 차감), 희석주식수 ${bil(t.shares)}B 반영. 10년 예측 뒤 영구성장률을 적용하는 단순 모형입니다. 값이 없는 항목은 0으로 계산합니다.</p></div>
   <div class="card"><p>민감도 (주당 가치, 달러)</p><table id="sens"></table></div>`);
   const draw = () => {
     const x = {};
@@ -269,6 +305,13 @@ function dcf(p, c){
     const base = {...x, start:fcfS(t)/t.revenue, rev:t.revenue, shares:t.shares, netCash};
     const v = perShare(base);
     $("#out").textContent = money(v);
+    const ig = impliedGrowth(base, price);
+    $("#imp").textContent = ig.state === "ok" ? pct(ig.g) : "-";
+    $("#impnote").textContent = price === null ? "주가를 받지 못해 계산하지 않았습니다." :
+      ig.state === "ok" ? `마진, WACC, 영구성장률을 지금 슬라이더 값으로 두면 종가 $${price.toFixed(2)}를 설명하는 1년차 매출 성장률은 ${pct(ig.g)}입니다(10년 평균 연 ${pct(avgGrowth({...base, g: ig.g}))}). 지금 슬라이더의 1년차 성장률은 ${pct(x.g)}입니다.` :
+      ig.state === "above" ? "지금 가정에서는 1년차 성장률이 200%여도 종가에 못 미쳐 해가 없습니다. 마진을 높이거나 WACC를 낮춰 보세요." :
+      ig.state === "below" ? "지금 가정에서는 1년차 성장률이 -50%여도 종가보다 높아 해가 없습니다." :
+      "WACC가 영구성장률보다 커야 계산할 수 있습니다.";
     const up = price !== null && ok(v) ? v / price - 1 : null;
     $("#up").textContent = up === null ? "" : `상승여력 ${up >= 0 ? "+" : ""}${(up*100).toFixed(1)}%`;
     $("#up").className = "up " + (up === null ? "" : up >= 0 ? "pos" : "neg");
