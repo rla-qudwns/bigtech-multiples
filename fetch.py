@@ -25,7 +25,8 @@ SHARES = ["WeightedAverageNumberOfDilutedSharesOutstanding"]
 STOCK = {
     "cash": ["CashAndCashEquivalentsAtCarryingValue"],
     "investments": ["MarketableSecuritiesCurrent", "ShortTermInvestments",
-                    "AvailableForSaleSecuritiesDebtSecuritiesCurrent"],
+                    "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+                    "DebtSecuritiesCurrent"],   # 엔비디아
     "investments_lt": ["MarketableSecuritiesNoncurrent", "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"],
     "debt_long": ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"],
     "debt_short": ["LongTermDebtCurrent", "DebtCurrent",
